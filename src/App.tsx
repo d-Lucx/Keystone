@@ -15,6 +15,7 @@ import { AssumptionsModal } from './components/AssumptionsModal';
 import { RoiComparison } from './components/RoiComparison';
 import { PropertyComparisonMode } from './components/PropertyComparisonMode';
 import { WhatIfManager } from './components/WhatIfManager';
+import { RegionalAppreciationData } from './utils/regionalAppreciation';
 
 type WorkspaceMode = 'single' | 'compare';
 
@@ -28,6 +29,8 @@ export default function App() {
   });
   const [selectedYear, setSelectedYear] = useState<number>(10);
   const [isAssumptionsOpen, setIsAssumptionsOpen] = useState<boolean>(false);
+  const [regionalAppreciation, setRegionalAppreciation] =
+    useState<RegionalAppreciationData | null>(null);
 
   const handleInputsChange = (next: CalculatorInputs) => {
     setInputs(next);
@@ -259,6 +262,8 @@ export default function App() {
               onChange={handleInputsChange}
               onReset={handleReset}
               onOpenAssumptions={() => setIsAssumptionsOpen(true)}
+              regionalAppreciation={regionalAppreciation}
+              onRegionalAppreciationChange={setRegionalAppreciation}
             />
           </div>
 
@@ -282,6 +287,7 @@ export default function App() {
               result={result}
               selectedYear={selectedYear}
               onSelectYear={setSelectedYear}
+              regionalAppreciation={regionalAppreciation}
             />
 
             <PaymentBreakdown

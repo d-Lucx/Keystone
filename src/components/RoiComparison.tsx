@@ -5,12 +5,14 @@ import {
   YearlyProjection,
   formatCurrency,
 } from '../utils/mortgageMath';
+import { RegionalAppreciationData } from '../utils/regionalAppreciation';
 
 interface RoiComparisonProps {
   inputs: CalculatorInputs;
   result: CalculationResult;
   selectedYear: number;
   onSelectYear: (year: number) => void;
+  regionalAppreciation?: RegionalAppreciationData | null;
 }
 
 type RoiViewMode = 'curve' | 'stack';
@@ -20,6 +22,7 @@ export function RoiComparison({
   result,
   selectedYear,
   onSelectYear,
+  regionalAppreciation = null,
 }: RoiComparisonProps) {
   const [viewMode, setViewMode] = useState<RoiViewMode>('curve');
   const [hoveredYear, setHoveredYear] = useState<number | null>(null);
@@ -137,7 +140,11 @@ export function RoiComparison({
             Return on Investment (ROI) Comparison
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Cumulative home appreciation ({inputs.homeAppreciationRate.toFixed(2)}%/yr) vs. compounding portfolio returns ({inputs.opportunityCostRate.toFixed(2)}% upfront · {inputs.investmentReturnRate.toFixed(2)}% savings)
+            Cumulative home appreciation ({inputs.homeAppreciationRate.toFixed(2)}%/yr
+            {regionalAppreciation
+              ? ` · ${regionalAppreciation.resolvedRegion} hist. ${regionalAppreciation.annualAppreciationRate.toFixed(2)}%`
+              : ''}
+            ) vs. compounding portfolio returns ({inputs.opportunityCostRate.toFixed(2)}% upfront · {inputs.investmentReturnRate.toFixed(2)}% savings)
           </p>
         </div>
 

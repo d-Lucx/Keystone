@@ -2,5 +2,5 @@
   "name": "Keystone — Mortgage & Rent vs. Buy Calculator",
   "description": "Interactive home mortgage calculator and long-term rent-vs-buy equity comparison tool with real-time payment breakdowns and amortization schedules.",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

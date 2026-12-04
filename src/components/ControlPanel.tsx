@@ -1,5 +1,16 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { BookmarkPlus, ChevronDown, Info, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
+import {
+  BookmarkPlus,
+  Check,
+  ChevronDown,
+  ExternalLink,
+  Info,
+  MapPin,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Trash2,
+} from 'lucide-react';
 import {
   CalculatorInputs,
   DEFAULT_INPUTS,
@@ -17,6 +28,10 @@ import {
   saveUserPresets,
 } from '../utils/userPresets';
 import { LiveMortgageRates, fetchLiveMortgageRates } from '../utils/liveRates';
+import {
+  RegionalAppreciationData,
+  fetchRegionalAppreciation,
+} from '../utils/regionalAppreciation';
 
 interface InlineTooltipProps {
   label: string;
@@ -212,6 +227,8 @@ interface ControlPanelProps {
   onChange: (next: CalculatorInputs) => void;
   onReset: () => void;
   onOpenAssumptions: () => void;
+  regionalAppreciation?: RegionalAppreciationData | null;
+  onRegionalAppreciationChange?: (data: RegionalAppreciationData | null) => void;
 }
 
 function matchesPreset(inputs: CalculatorInputs, preset: PresetScenario): boolean {
@@ -231,6 +248,8 @@ export function ControlPanel({
   onChange,
   onReset,
   onOpenAssumptions,
+  regionalAppreciation = null,
+  onRegionalAppreciationChange,
 }: ControlPanelProps) {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [syncTermRate, setSyncTermRate] = useState(true);
@@ -240,6 +259,9 @@ export function ControlPanel({
   const [liveRates, setLiveRates] = useState<LiveMortgageRates | null>(null);
   const [isFetchingRates, setIsFetchingRates] = useState(false);
   const [ratesError, setRatesError] = useState<string | null>(null);
+  const [regionQuery, setRegionQuery] = useState('');
+  const [isFetchingRegion, setIsFetchingRegion] = useState(false);
+  const [regionError, setRegionError] = useState<string | null>(null);
   const [userPresets, setUserPresets] = useState<UserPreset[]>(() => loadUserPresets());
   const [isSavingPreset, setIsSavingPreset] = useState(false);
   const [presetNameDraft, setPresetNameDraft] = useState('');
@@ -293,6 +315,33 @@ export function ControlPanel({
       setRatesError('Live rate feed unavailable right now. Please try again or adjust manually.');
     } finally {
       setIsFetchingRates(false);
+    }
+  };
+
+  const handleLookupRegionAppreciation = async (customQuery?: string) => {
+    const queryToUse = (customQuery ?? regionQuery).trim();
+    if (queryToUse.length < 2) {
+      setRegionError('Enter a city, metro area, state, or ZIP code.');
+      return;
+    }
+    if (customQuery) {
+      setRegionQuery(customQuery);
+    }
+    setIsFetchingRegion(true);
+    setRegionError(null);
+    try {
+      const data = await fetchRegionalAppreciation(queryToUse);
+      onRegionalAppreciationChange?.(data);
+      const appliedRate = Math.max(0, Math.min(12, Number(data.annualAppreciationRate.toFixed(2))));
+      onChange({ ...inputs, homeAppreciationRate: appliedRate });
+    } catch (err) {
+      setRegionError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to look up regional home appreciation right now.'
+      );
+    } finally {
+      setIsFetchingRegion(false);
     }
   };
 
@@ -699,6 +748,168 @@ export function ControlPanel({
             subline={`Rent ${inputs.rentGrowthRate.toFixed(2)}% · Maint. ${inputs.inflationRate.toFixed(2)}% · HOA ${inputs.inflationRate.toFixed(2)}%`}
             tooltip="Dynamically adjusts the annual cost inflation applied to rent renewals, property maintenance reserves, insurance, and HOA dues over the full loan term."
           />
+
+          <div className="pt-3 border-t border-slate-100 space-y-3">
+            <SliderControl
+              id="slider-appreciation"
+              label="Asset Appreciation (Annual)"
+              value={inputs.homeAppreciationRate}
+              min={0}
+              max={10}
+              step={0.1}
+              suffix="%/yr"
+              decimals={2}
+              onChange={(v) => update('homeAppreciationRate', v)}
+              subline={
+                regionalAppreciation
+                  ? `Benchmark: ${regionalAppreciation.resolvedRegion} (${regionalAppreciation.annualAppreciationRate.toFixed(2)}%/yr avg)`
+                  : 'Expected yearly compound home value growth'
+              }
+              tooltip="Expected yearly compound growth in the property's market value. Use the regional lookup below to fetch historical local appreciation via Google Search."
+            />
+
+            {/* Regional Historical Appreciation Lookup (Google Search Grounding) */}
+            <div className="border border-slate-200 bg-slate-50/60 rounded-lg p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700">
+                  <MapPin className="w-3.5 h-3.5 text-teal-700" aria-hidden="true" />
+                  Regional Historical Appreciation
+                </span>
+                <span className="text-[11px] text-slate-400">Google Search</span>
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleLookupRegionAppreciation();
+                }}
+                className="flex items-center gap-1.5"
+              >
+                <input
+                  id="region-appreciation-input"
+                  type="text"
+                  value={regionQuery}
+                  onChange={(e) => setRegionQuery(e.target.value)}
+                  placeholder="City, metro, state, or ZIP (e.g., Austin, TX)"
+                  maxLength={100}
+                  aria-label="Region for historical home appreciation lookup"
+                  className="flex-1 min-w-0 px-2.5 py-1.5 text-xs text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:border-teal-700"
+                />
+                <button
+                  type="submit"
+                  disabled={isFetchingRegion}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {isFetchingRegion ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Search className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  {isFetchingRegion ? 'Searching...' : 'Look Up'}
+                </button>
+              </form>
+
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-500">
+                <span>Try:</span>
+                {['Austin, TX', 'Seattle, WA', 'Chicago, IL', 'United States'].map((sample) => (
+                  <button
+                    key={sample}
+                    type="button"
+                    disabled={isFetchingRegion}
+                    onClick={() => void handleLookupRegionAppreciation(sample)}
+                    className="text-teal-700 hover:text-teal-900 hover:underline disabled:opacity-50 cursor-pointer"
+                  >
+                    {sample}
+                  </button>
+                ))}
+              </div>
+
+              {regionError && (
+                <p role="alert" className="text-xs text-rose-600 leading-snug">
+                  {regionError}
+                </p>
+              )}
+
+              {regionalAppreciation && !regionError && (
+                <div className="pt-2 border-t border-slate-200/80 space-y-2">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-slate-900 truncate">
+                        {regionalAppreciation.resolvedRegion}
+                      </div>
+                      <div className="text-[11px] text-slate-500 tabular-nums">
+                        {regionalAppreciation.timeframe}
+                        {regionalAppreciation.rangeLow !== null &&
+                        regionalAppreciation.rangeHigh !== null
+                          ? ` · Range ${regionalAppreciation.rangeLow.toFixed(1)}%–${regionalAppreciation.rangeHigh.toFixed(1)}%`
+                          : ''}
+                      </div>
+                    </div>
+                    <span className="font-mono text-sm font-semibold text-teal-800 tabular-nums shrink-0">
+                      {regionalAppreciation.annualAppreciationRate.toFixed(2)}%/yr
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {regionalAppreciation.summary}
+                  </p>
+
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    {Math.abs(
+                      inputs.homeAppreciationRate -
+                        Math.max(0, Math.min(12, regionalAppreciation.annualAppreciationRate))
+                    ) < 0.05 ? (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-teal-700">
+                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                        Applied to Asset Appreciation
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          update(
+                            'homeAppreciationRate',
+                            Math.max(
+                              0,
+                              Math.min(
+                                12,
+                                Number(regionalAppreciation.annualAppreciationRate.toFixed(2))
+                              )
+                            )
+                          )
+                        }
+                        className="px-2 py-1 text-[11px] font-medium text-teal-800 bg-teal-50 border border-teal-200 hover:bg-teal-100 rounded transition-colors cursor-pointer"
+                      >
+                        Apply {regionalAppreciation.annualAppreciationRate.toFixed(2)}%/yr
+                      </button>
+                    )}
+                  </div>
+
+                  {regionalAppreciation.sources.length > 0 && (
+                    <div className="pt-1.5 border-t border-slate-200/70 space-y-1">
+                      <div className="text-[10px] font-medium text-slate-400 uppercase tracking-wider">
+                        Sources
+                      </div>
+                      <div className="flex flex-wrap gap-x-3 gap-y-1">
+                        {regionalAppreciation.sources.map((src) => (
+                          <a
+                            key={src.uri}
+                            href={src.uri}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] text-slate-600 hover:text-teal-800 hover:underline max-w-full truncate"
+                          >
+                            <span className="truncate max-w-[190px]">{src.title}</span>
+                            <ExternalLink className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </div>
 
@@ -1044,20 +1255,6 @@ export function ControlPanel({
 
         {showAdvanced && (
           <div className="pt-4 space-y-4">
-            <SliderControl
-              id="slider-appreciation"
-              label="Annual Home Appreciation"
-              value={inputs.homeAppreciationRate}
-              min={0}
-              max={8}
-              step={0.25}
-              suffix="%/yr"
-              decimals={2}
-              onChange={(v) => update('homeAppreciationRate', v)}
-              minLabel="0%"
-              maxLabel="8%"
-              tooltip="Expected yearly compound growth in the property's market value. Higher appreciation accelerates net equity."
-            />
             <SliderControl
               id="slider-rent-growth"
               label="Expected Annual Rent Increase"
