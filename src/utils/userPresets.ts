@@ -9,7 +9,7 @@ export interface UserPreset {
 
 const STORAGE_KEY = 'keystone_user_presets_v1';
 
-function sanitizeInputs(raw: unknown): CalculatorInputs | null {
+export function sanitizeInputs(raw: unknown): CalculatorInputs | null {
   if (!raw || typeof raw !== 'object') return null;
   const candidate = raw as Partial<CalculatorInputs>;
   const merged: CalculatorInputs = { ...DEFAULT_INPUTS };

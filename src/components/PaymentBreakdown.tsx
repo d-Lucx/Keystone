@@ -297,11 +297,21 @@ export function PaymentBreakdown({
             </div>
           </div>
 
-          <div className="pt-3 border-t border-slate-200 flex items-baseline justify-between text-xs text-slate-500">
-            <span>Upfront Cash (Down Payment + Closing)</span>
-            <span className="font-mono font-semibold text-slate-800 tabular-nums">
-              {formatCurrency(monthly.upfrontCashRequired)}
-            </span>
+          <div className="pt-3 border-t border-slate-200 space-y-1.5 text-xs text-slate-500">
+            <div className="flex items-baseline justify-between">
+              <span>Upfront Cash (Down Payment + Closing)</span>
+              <span className="font-mono font-semibold text-slate-800 tabular-nums">
+                {formatCurrency(monthly.upfrontCashRequired)}
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between">
+              <span>
+                Foregone Down Pmt Yield ({inputs.opportunityCostRate.toFixed(2)}%/yr)
+              </span>
+              <span className="font-mono font-medium text-amber-700 tabular-nums">
+                {formatCurrency(monthly.monthlyForegoneDownPaymentReturn)}/mo
+              </span>
+            </div>
           </div>
         </div>
       </div>

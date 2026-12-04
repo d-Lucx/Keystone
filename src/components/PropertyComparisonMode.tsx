@@ -519,7 +519,7 @@ export function PropertyComparisonMode({
             Ensures an apples-to-apples long-term net wealth comparison
           </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 pt-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 pt-4">
           <SliderControl
             id="cmp-shared-appreciation"
             label="Home Appreciation"
@@ -532,8 +532,20 @@ export function PropertyComparisonMode({
             onChange={(v) => updateSharedMarket({ homeAppreciationRate: v })}
           />
           <SliderControl
+            id="cmp-shared-opp-cost"
+            label="Down Pmt Opportunity Cost"
+            value={scenarioA.opportunityCostRate}
+            min={0}
+            max={12}
+            step={0.25}
+            suffix="%/yr"
+            decimals={2}
+            accentColor="#D97706"
+            onChange={(v) => updateSharedMarket({ opportunityCostRate: v })}
+          />
+          <SliderControl
             id="cmp-shared-inv"
-            label="Market Return (Opportunity Cost)"
+            label="Monthly Savings Return"
             value={scenarioA.investmentReturnRate}
             min={1}
             max={12}

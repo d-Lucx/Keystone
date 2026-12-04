@@ -137,7 +137,7 @@ export function RoiComparison({
             Return on Investment (ROI) Comparison
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Cumulative home appreciation ({inputs.homeAppreciationRate.toFixed(2)}%/yr) vs. compounding investment interest ({inputs.investmentReturnRate.toFixed(2)}%/yr)
+            Cumulative home appreciation ({inputs.homeAppreciationRate.toFixed(2)}%/yr) vs. compounding portfolio returns ({inputs.opportunityCostRate.toFixed(2)}% upfront · {inputs.investmentReturnRate.toFixed(2)}% savings)
           </p>
         </div>
 

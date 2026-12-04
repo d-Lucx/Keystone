@@ -15,6 +15,7 @@ export interface CalculatorInputs {
   rentGrowthRate: number;
   inflationRate: number;
   investmentReturnRate: number;
+  opportunityCostRate: number;
   buyingClosingCostRate: number;
   sellingCostRate: number;
   pmiRate: number;
@@ -37,6 +38,7 @@ export const DEFAULT_INPUTS: CalculatorInputs = {
   rentGrowthRate: 3.0,
   inflationRate: 3.0,
   investmentReturnRate: 7.0,
+  opportunityCostRate: 7.0,
   buyingClosingCostRate: 3.0,
   sellingCostRate: 6.0,
   pmiRate: 0.55,
@@ -72,6 +74,7 @@ export const PRESET_SCENARIOS: PresetScenario[] = [
       rentGrowthRate: 2.25,
       inflationRate: 2.25,
       investmentReturnRate: 8.0,
+      opportunityCostRate: 8.0,
     },
   },
   {
@@ -91,6 +94,7 @@ export const PRESET_SCENARIOS: PresetScenario[] = [
       rentGrowthRate: 3.0,
       inflationRate: 3.0,
       investmentReturnRate: 7.0,
+      opportunityCostRate: 7.0,
     },
   },
   {
@@ -110,6 +114,7 @@ export const PRESET_SCENARIOS: PresetScenario[] = [
       rentGrowthRate: 4.25,
       inflationRate: 4.25,
       investmentReturnRate: 6.0,
+      opportunityCostRate: 6.0,
     },
   },
 ];
@@ -148,15 +153,26 @@ export const FINANCIAL_ASSUMPTIONS_GUIDE: AssumptionGuideItem[] = [
       'Higher rent growth makes long-term renting substantially costlier and widens the buyer’s wealth lead over time.',
   },
   {
+    id: 'opportunity-cost',
+    title: 'Opportunity Cost of Down Payment',
+    inputKey: 'opportunityCostRate',
+    unit: '%/yr',
+    shortTip: 'Annual return foregone by locking upfront down payment and closing cash into home equity.',
+    explanation:
+      'Purchasing a home ties up substantial upfront capital in the down payment and closing costs. This input sets the annualized return that same upfront lump sum would earn in an alternative portfolio (such as equities or Treasuries) if you rented instead.',
+    modelImpact:
+      'Higher opportunity cost increases the renter’s starting portfolio growth rate and delays the rent-vs-buy break-even year.',
+  },
+  {
     id: 'investment-return',
-    title: 'Renter Investment Return (Opportunity Cost)',
+    title: 'Renter Investment Return (Monthly Cashflow Savings)',
     inputKey: 'investmentReturnRate',
     unit: '%/yr',
-    shortTip: 'Annualized yield on the renter’s invested down payment and monthly cashflow savings.',
+    shortTip: 'Annualized yield on monthly cashflow differences invested by whichever side spends less.',
     explanation:
-      'To keep the comparison fair, the renter invests the exact cash a buyer would spend upfront (down payment + buying closing costs), plus any monthly savings whenever renting costs less than owning.',
+      'Whenever renting costs less per month than owning (or vice versa), the cashflow difference is invested into a side portfolio that compounds monthly at this rate.',
     modelImpact:
-      'Higher investment returns raise the opportunity cost of locking capital in a home and favor renting for longer horizons.',
+      'Higher market returns amplify ongoing monthly savings surpluses over long horizons.',
   },
   {
     id: 'property-tax-maintenance',
@@ -244,6 +260,7 @@ export interface MonthlyBreakdown {
   totalRentOutflow: number;
   monthlyCashDifference: number; // effectiveOwnershipOutflow - totalRentOutflow
   netUnrecoverableOwnershipCost: number; // effectiveOwnershipOutflow - month1Principal
+  monthlyForegoneDownPaymentReturn: number; // annualized foregone return on down payment / 12
 }
 
 export interface YearlyProjection {
@@ -259,6 +276,7 @@ export interface YearlyProjection {
   buyerSideSavings: number;
   buyerTotalWealth: number; // netHomeEquity + buyerSideSavings
   renterPortfolio: number;
+  foregoneDownPaymentReturn: number; // cumulative return foregone on down payment capital
   cumulativeAppreciation: number; // currentHomeValue - initial homePrice
   renterContributions: number; // upfrontCashRequired + cumulative monthly diff invested
   renterInvestmentGains: number; // renterPortfolio - renterContributions
@@ -296,6 +314,7 @@ export function calculateMortgageAndRentVsBuy(inputs: CalculatorInputs): Calcula
     rentGrowthRate,
     inflationRate,
     investmentReturnRate,
+    opportunityCostRate,
     buyingClosingCostRate,
     sellingCostRate,
     pmiRate,
@@ -353,6 +372,7 @@ export function calculateMortgageAndRentVsBuy(inputs: CalculatorInputs): Calcula
   const totalRentOutflow = monthlyRent + renterInsurance;
   const monthlyCashDifference = effectiveOwnershipOutflow - totalRentOutflow;
   const netUnrecoverableOwnershipCost = effectiveOwnershipOutflow - month1Principal;
+  const monthlyForegoneDownPaymentReturn = (downPaymentAmount * (opportunityCostRate / 100)) / 12;
 
   const monthly: MonthlyBreakdown = {
     loanAmount,
@@ -383,19 +403,24 @@ export function calculateMortgageAndRentVsBuy(inputs: CalculatorInputs): Calcula
     totalRentOutflow,
     monthlyCashDifference,
     netUnrecoverableOwnershipCost,
+    monthlyForegoneDownPaymentReturn,
   };
 
   // Monthly simulation across full loan term
   const monthlyHomeAppreciation = Math.pow(1 + homeAppreciationRate / 100, 1 / 12) - 1;
   const monthlyRentGrowth = Math.pow(1 + rentGrowthRate / 100, 1 / 12) - 1;
   const monthlyInvReturn = Math.pow(1 + investmentReturnRate / 100, 1 / 12) - 1;
+  const monthlyOppCostReturn = Math.pow(1 + opportunityCostRate / 100, 1 / 12) - 1;
 
   let balance = loanAmount;
   let currentHomeValue = homePrice;
   let currentRent = monthlyRent;
   let currentRenterInsurance = renterInsurance;
 
-  // Renter invests the buyer's upfront cash (down payment + closing costs) at month 0
+  // Renter invests the buyer's upfront cash (down payment + closing costs) at opportunityCostRate
+  // and monthly cashflow savings at investmentReturnRate
+  let renterUpfrontPortfolio = upfrontCashRequired;
+  let renterSavingsPortfolio = 0;
   let renterPortfolio = upfrontCashRequired;
   let renterContributions = upfrontCashRequired;
   let buyerSideSavings = 0;
@@ -475,18 +500,20 @@ export function calculateMortgageAndRentVsBuy(inputs: CalculatorInputs): Calcula
     const rentOutflowThisMonth = activeMonthlyRent + activeRenterIns;
 
     // Compound existing investment portfolios
-    renterPortfolio *= 1 + monthlyInvReturn;
+    renterUpfrontPortfolio *= 1 + monthlyOppCostReturn;
+    renterSavingsPortfolio *= 1 + monthlyInvReturn;
     buyerSideSavings *= 1 + monthlyInvReturn;
 
     // Invest monthly cashflow difference into whichever side spends less this month
     const cashDiff = buyOutflowThisMonth - rentOutflowThisMonth;
     if (cashDiff > 0) {
-      renterPortfolio += cashDiff;
+      renterSavingsPortfolio += cashDiff;
       renterContributions += cashDiff;
     } else if (cashDiff < 0) {
       buyerSideSavings += -cashDiff;
       buyerSideContributions += -cashDiff;
     }
+    renterPortfolio = renterUpfrontPortfolio + renterSavingsPortfolio;
 
     yearPrincipal += principalForMonth;
     yearInterest += interestForMonth;
@@ -508,6 +535,8 @@ export function calculateMortgageAndRentVsBuy(inputs: CalculatorInputs): Calcula
 
     if (m % 12 === 0) {
       const year = m / 12;
+      const foregoneDownPaymentReturn =
+        downPaymentAmount * (Math.pow(1 + monthlyOppCostReturn, m) - 1);
       yearly.push({
         year,
         homeValue: currentHomeValue,
@@ -521,6 +550,7 @@ export function calculateMortgageAndRentVsBuy(inputs: CalculatorInputs): Calcula
         buyerSideSavings,
         buyerTotalWealth,
         renterPortfolio,
+        foregoneDownPaymentReturn,
         cumulativeAppreciation: currentHomeValue - homePrice,
         renterContributions,
         renterInvestmentGains: renterPortfolio - renterContributions,

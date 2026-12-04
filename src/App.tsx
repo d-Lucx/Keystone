@@ -14,6 +14,7 @@ import { AmortizationSchedule } from './components/AmortizationSchedule';
 import { AssumptionsModal } from './components/AssumptionsModal';
 import { RoiComparison } from './components/RoiComparison';
 import { PropertyComparisonMode } from './components/PropertyComparisonMode';
+import { WhatIfManager } from './components/WhatIfManager';
 
 type WorkspaceMode = 'single' | 'compare';
 
@@ -38,6 +39,11 @@ export default function App() {
   const handleReset = () => {
     setInputs(DEFAULT_INPUTS);
     setSelectedYear(10);
+  };
+
+  const handleApplyWhatIf = (nextInputs: CalculatorInputs, nextYear: number) => {
+    setInputs(nextInputs);
+    setSelectedYear(Math.max(1, Math.min(nextInputs.loanTermYears, nextYear)));
   };
 
   const result = useMemo(() => calculateMortgageAndRentVsBuy(inputs), [inputs]);
@@ -257,6 +263,13 @@ export default function App() {
           </div>
 
           <div className="lg:col-span-8 space-y-6">
+            <WhatIfManager
+              inputs={inputs}
+              selectedYear={selectedYear}
+              currentNetBuyAdvantage={horizonPoint.netBuyAdvantage}
+              onApplyProfile={handleApplyWhatIf}
+            />
+
             <EquityChart
               inputs={inputs}
               result={result}

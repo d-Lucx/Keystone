@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { BookmarkPlus, ChevronDown, Info, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import {
   CalculatorInputs,
@@ -7,6 +7,7 @@ import {
   LoanTermYears,
   PRESET_SCENARIOS,
   PresetScenario,
+  calculateMortgageAndRentVsBuy,
   formatCurrency,
 } from '../utils/mortgageMath';
 import {
@@ -233,6 +234,9 @@ export function ControlPanel({
 }: ControlPanelProps) {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [syncTermRate, setSyncTermRate] = useState(true);
+  const [compareProductsOpen, setCompareProductsOpen] = useState(false);
+  const [altTerm, setAltTerm] = useState<LoanTermYears>(15);
+  const [altRate, setAltRate] = useState<number>(5.85);
   const [liveRates, setLiveRates] = useState<LiveMortgageRates | null>(null);
   const [isFetchingRates, setIsFetchingRates] = useState(false);
   const [ratesError, setRatesError] = useState<string | null>(null);
@@ -313,6 +317,55 @@ export function ControlPanel({
     } else {
       onChange({ ...inputs, loanTermYears: nextTerm });
     }
+  };
+
+  const productComparison = useMemo(() => {
+    if (!compareProductsOpen) return null;
+    const resultA = calculateMortgageAndRentVsBuy(inputs);
+    const resultB = calculateMortgageAndRentVsBuy({
+      ...inputs,
+      loanTermYears: altTerm,
+      interestRate: altRate,
+    });
+    return { resultA, resultB };
+  }, [compareProductsOpen, inputs, altTerm, altRate]);
+
+  const handleToggleCompareProducts = () => {
+    const next = !compareProductsOpen;
+    if (next) {
+      const defaultAltTerm: LoanTermYears = inputs.loanTermYears === 30 ? 15 : 30;
+      const defaultAltRate = liveRates
+        ? getRateForTerm(defaultAltTerm, liveRates)
+        : Math.max(
+            2.5,
+            Math.min(
+              10.5,
+              Number(
+                (
+                  inputs.interestRate -
+                  TERM_RATE_OFFSET[inputs.loanTermYears] +
+                  TERM_RATE_OFFSET[defaultAltTerm]
+                ).toFixed(2)
+              )
+            )
+          );
+      setAltTerm(defaultAltTerm);
+      setAltRate(defaultAltRate);
+    }
+    setCompareProductsOpen(next);
+  };
+
+  const handleAltTermChange = (nextTerm: LoanTermYears) => {
+    if (nextTerm === altTerm) return;
+    if (liveRates) {
+      setAltRate(getRateForTerm(nextTerm, liveRates));
+    } else {
+      const offsetDelta = TERM_RATE_OFFSET[nextTerm] - TERM_RATE_OFFSET[altTerm];
+      setAltRate((prev) =>
+        Math.max(2.5, Math.min(10.5, Number((prev + offsetDelta).toFixed(2))))
+      );
+    }
+    setAltTerm(nextTerm);
   };
 
   const update = <K extends keyof CalculatorInputs>(key: K, val: CalculatorInputs[K]) => {
@@ -536,6 +589,23 @@ export function ControlPanel({
           tooltip="Down payments under 20% add Private Mortgage Insurance (0.55%/yr) until your loan balance drops to 78% of the purchase price."
         />
 
+        <SliderControl
+          id="slider-opportunity-cost"
+          label="Opportunity Cost of Down Payment"
+          value={inputs.opportunityCostRate}
+          min={0}
+          max={12}
+          step={0.25}
+          suffix="%/yr"
+          decimals={2}
+          accentColor="#D97706"
+          onChange={(v) => update('opportunityCostRate', v)}
+          subline={`${formatCurrency(
+            (downPaymentDollars * (inputs.opportunityCostRate / 100)) / 12
+          )}/mo foregone initial yield on ${formatCurrency(downPaymentDollars, true)} down`}
+          tooltip="Annual investment return foregone by locking up your down payment and upfront closing cash in home equity instead of an alternative portfolio."
+        />
+
         <div className="space-y-2">
           <SliderControl
             id="slider-interest-rate"
@@ -684,6 +754,198 @@ export function ControlPanel({
         </div>
       </div>
 
+      {/* Compare Mortgage Products Side-by-Side Toggle */}
+      <div className="space-y-3 pt-2 border-t border-slate-100">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-sm font-medium text-slate-800">
+              Compare Mortgage Products
+            </span>
+            <InlineTooltip
+              label="Compare Mortgage Products"
+              text="Compare your active rate and term side by side against a second mortgage product for the exact same home price and down payment."
+            />
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={compareProductsOpen}
+            aria-label="Toggle Compare Mortgage Products"
+            onClick={handleToggleCompareProducts}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-2 ${
+              compareProductsOpen ? 'bg-teal-700' : 'bg-slate-200'
+            }`}
+          >
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform duration-150 ${
+                compareProductsOpen ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+
+        {compareProductsOpen && productComparison && (
+          <div className="border border-slate-200 bg-slate-50/70 rounded-lg p-3.5 space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700">
+                Option B Term &amp; Rate
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  onChange({
+                    ...inputs,
+                    loanTermYears: altTerm,
+                    interestRate: altRate,
+                  })
+                }
+                className="px-2 py-1 text-[11px] font-medium text-teal-800 bg-teal-50 border border-teal-200 rounded hover:bg-teal-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Apply Option B
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1 p-1 bg-slate-200/70 rounded-md">
+              {([15, 20, 30] as LoanTermYears[]).map((term) => (
+                <button
+                  key={term}
+                  type="button"
+                  onClick={() => handleAltTermChange(term)}
+                  className={`py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    altTerm === term
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {term}-Yr
+                </button>
+              ))}
+            </div>
+
+            <SliderControl
+              id="slider-alt-product-rate"
+              label="Option B Rate"
+              value={altRate}
+              min={2.5}
+              max={10.5}
+              step={0.05}
+              suffix="%"
+              decimals={2}
+              accentColor="#4338CA"
+              onChange={setAltRate}
+            />
+
+            {/* Compact Side-by-Side Comparison Readout */}
+            <div className="pt-1 border-t border-slate-200/80">
+              <div className="grid grid-cols-3 text-[11px] font-medium text-slate-500 pb-1.5 border-b border-slate-200/80">
+                <span>Metric</span>
+                <span className="text-right text-teal-800">
+                  Active ({inputs.loanTermYears}Y)
+                </span>
+                <span className="text-right text-indigo-800">
+                  Option B ({altTerm}Y)
+                </span>
+              </div>
+
+              <div className="divide-y divide-slate-200/70 text-xs tabular-nums">
+                <div className="py-1.5 grid grid-cols-3 items-baseline">
+                  <span className="text-slate-600">Rate</span>
+                  <span className="text-right font-mono text-slate-900">
+                    {inputs.interestRate.toFixed(2)}%
+                  </span>
+                  <span className="text-right font-mono text-slate-900">
+                    {altRate.toFixed(2)}%
+                  </span>
+                </div>
+
+                <div className="py-1.5 grid grid-cols-3 items-baseline">
+                  <span className="text-slate-600">Monthly P&amp;I</span>
+                  <span className="text-right font-mono font-medium text-slate-900">
+                    {formatCurrency(productComparison.resultA.monthly.principalAndInterest)}
+                  </span>
+                  <span className="text-right font-mono font-medium text-slate-900">
+                    {formatCurrency(productComparison.resultB.monthly.principalAndInterest)}
+                  </span>
+                </div>
+
+                <div className="py-1.5 grid grid-cols-3 items-baseline">
+                  <span className="text-slate-600">PITI + HOA</span>
+                  <span className="text-right font-mono text-slate-900">
+                    {formatCurrency(productComparison.resultA.monthly.totalMortgagePayment)}
+                  </span>
+                  <span className="text-right font-mono text-slate-900">
+                    {formatCurrency(productComparison.resultB.monthly.totalMortgagePayment)}
+                  </span>
+                </div>
+
+                <div className="py-1.5 grid grid-cols-3 items-baseline">
+                  <span className="text-slate-600">Total Interest</span>
+                  <span className="text-right font-mono text-slate-900">
+                    {formatCurrency(productComparison.resultA.totalInterestOverLoan, true)}
+                  </span>
+                  <span className="text-right font-mono text-slate-900">
+                    {formatCurrency(productComparison.resultB.totalInterestOverLoan, true)}
+                  </span>
+                </div>
+
+                <div className="py-1.5 grid grid-cols-3 items-baseline">
+                  <span className="text-slate-600">5-Yr Balance</span>
+                  <span className="text-right font-mono text-slate-900">
+                    {formatCurrency(
+                      productComparison.resultA.yearly[
+                        Math.min(4, productComparison.resultA.yearly.length - 1)
+                      ].loanBalance,
+                      true
+                    )}
+                  </span>
+                  <span className="text-right font-mono text-slate-900">
+                    {formatCurrency(
+                      productComparison.resultB.yearly[
+                        Math.min(4, productComparison.resultB.yearly.length - 1)
+                      ].loanBalance,
+                      true
+                    )}
+                  </span>
+                </div>
+              </div>
+
+              {/* Delta Summary */}
+              {(() => {
+                const piDelta =
+                  productComparison.resultB.monthly.principalAndInterest -
+                  productComparison.resultA.monthly.principalAndInterest;
+                const intDelta =
+                  productComparison.resultB.totalInterestOverLoan -
+                  productComparison.resultA.totalInterestOverLoan;
+                return (
+                  <div className="pt-2 mt-1 border-t border-slate-200/80 text-[11px] text-slate-600 flex items-center justify-between gap-2 tabular-nums">
+                    <span>
+                      P&amp;I:{' '}
+                      <strong className="font-mono text-slate-900">
+                        {piDelta >= 0 ? '+' : ''}
+                        {formatCurrency(piDelta)}/mo
+                      </strong>
+                    </span>
+                    <span>
+                      Interest:{' '}
+                      <strong
+                        className={`font-mono ${
+                          intDelta <= 0 ? 'text-teal-700' : 'text-amber-700'
+                        }`}
+                      >
+                        {intDelta >= 0 ? '+' : ''}
+                        {formatCurrency(intDelta, true)}
+                      </strong>
+                    </span>
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Toggleable Federal Tax Deduction Switch */}
       <div className="space-y-3 pt-2 border-t border-slate-100">
         <div className="flex items-center justify-between gap-3">
@@ -813,7 +1075,7 @@ export function ControlPanel({
             />
             <SliderControl
               id="slider-inv-return"
-              label="Investment Return (Renter)"
+              label="Monthly Savings Return (Renter)"
               value={inputs.investmentReturnRate}
               min={1}
               max={12}
@@ -822,8 +1084,8 @@ export function ControlPanel({
               decimals={2}
               accentColor="#D97706"
               onChange={(v) => update('investmentReturnRate', v)}
-              subline="Annual yield on invested down payment & savings"
-              tooltip="Expected market return earned by a renter investing the down payment, closing costs, and monthly cashflow savings."
+              subline="Annual yield on ongoing monthly cashflow savings"
+              tooltip="Expected market return earned on ongoing monthly cashflow savings when renting costs less than owning (or vice versa)."
             />
             <SliderControl
               id="slider-maintenance"
