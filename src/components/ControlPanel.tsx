@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { BookmarkPlus, ChevronDown, Info, RotateCcw, Trash2 } from 'lucide-react';
+import { BookmarkPlus, ChevronDown, Info, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import {
   CalculatorInputs,
   DEFAULT_INPUTS,
@@ -15,6 +15,7 @@ import {
   loadUserPresets,
   saveUserPresets,
 } from '../utils/userPresets';
+import { LiveMortgageRates, fetchLiveMortgageRates } from '../utils/liveRates';
 
 interface InlineTooltipProps {
   label: string;
@@ -232,6 +233,9 @@ export function ControlPanel({
 }: ControlPanelProps) {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [syncTermRate, setSyncTermRate] = useState(true);
+  const [liveRates, setLiveRates] = useState<LiveMortgageRates | null>(null);
+  const [isFetchingRates, setIsFetchingRates] = useState(false);
+  const [ratesError, setRatesError] = useState<string | null>(null);
   const [userPresets, setUserPresets] = useState<UserPreset[]>(() => loadUserPresets());
   const [isSavingPreset, setIsSavingPreset] = useState(false);
   const [presetNameDraft, setPresetNameDraft] = useState('');
@@ -267,9 +271,38 @@ export function ControlPanel({
     saveUserPresets(updated);
   };
 
+  const getRateForTerm = (term: LoanTermYears, rates: LiveMortgageRates): number => {
+    if (term === 30) return rates.rate30;
+    if (term === 15) return rates.rate15;
+    return Number(((rates.rate30 + rates.rate15) / 2).toFixed(2));
+  };
+
+  const handleFetchLiveRates = async () => {
+    setIsFetchingRates(true);
+    setRatesError(null);
+    try {
+      const fetched = await fetchLiveMortgageRates();
+      setLiveRates(fetched);
+      const nextRate = getRateForTerm(inputs.loanTermYears, fetched);
+      onChange({ ...inputs, interestRate: nextRate });
+    } catch {
+      setRatesError('Live rate feed unavailable right now. Please try again or adjust manually.');
+    } finally {
+      setIsFetchingRates(false);
+    }
+  };
+
   const handleFixedTermChange = (nextTerm: LoanTermYears) => {
     if (nextTerm === inputs.loanTermYears) return;
     if (syncTermRate) {
+      if (liveRates) {
+        onChange({
+          ...inputs,
+          loanTermYears: nextTerm,
+          interestRate: getRateForTerm(nextTerm, liveRates),
+        });
+        return;
+      }
       const currentOffset = TERM_RATE_OFFSET[inputs.loanTermYears];
       const nextOffset = TERM_RATE_OFFSET[nextTerm];
       const adjustedRate = Math.max(
@@ -503,19 +536,47 @@ export function ControlPanel({
           tooltip="Down payments under 20% add Private Mortgage Insurance (0.55%/yr) until your loan balance drops to 78% of the purchase price."
         />
 
-        <SliderControl
-          id="slider-interest-rate"
-          label="Mortgage Interest Rate"
-          value={inputs.interestRate}
-          min={2.5}
-          max={10.5}
-          step={0.05}
-          suffix="%"
-          decimals={2}
-          onChange={(v) => update('interestRate', v)}
-          minLabel="2.50%"
-          maxLabel="10.50%"
-        />
+        <div className="space-y-2">
+          <SliderControl
+            id="slider-interest-rate"
+            label="Mortgage Interest Rate"
+            value={inputs.interestRate}
+            min={2.5}
+            max={10.5}
+            step={0.05}
+            suffix="%"
+            decimals={2}
+            onChange={(v) => update('interestRate', v)}
+            minLabel="2.50%"
+            maxLabel="10.50%"
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={handleFetchLiveRates}
+              disabled={isFetchingRates}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-teal-800 bg-teal-50/80 border border-teal-200/80 hover:bg-teal-100/80 disabled:opacity-60 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${isFetchingRates ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              {isFetchingRates ? 'Fetching Live Rates...' : 'Use Live Mortgage Rates'}
+            </button>
+            {liveRates && !ratesError && (
+              <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+                US Avg ({liveRates.asOfDate}): 30Y {liveRates.rate30.toFixed(2)}% · 15Y{' '}
+                {liveRates.rate15.toFixed(2)}%
+              </span>
+            )}
+          </div>
+          {ratesError && (
+            <p role="alert" className="text-xs text-rose-600 leading-snug">
+              {ratesError}
+            </p>
+          )}
+        </div>
 
         <SliderControl
           id="slider-property-tax"
@@ -533,7 +594,7 @@ export function ControlPanel({
           tooltip="Annual municipal property tax as a percentage of home value. Scales gradually as the home appreciates."
         />
 
-        <div className="pt-2 border-t border-slate-100">
+        <div className="pt-3 border-t border-slate-100 space-y-5">
           <SliderControl
             id="slider-monthly-rent"
             label="Comparable Monthly Rent"
