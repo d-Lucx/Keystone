@@ -285,6 +285,10 @@ export interface YearlyProjection {
   netBuyAdvantage: number; // buyerTotalWealth - renterPortfolio
   annualBuyOutflow: number;
   annualRentOutflow: number;
+  monthlyFixedPI: number;
+  monthlyMortgagePITI: number;
+  monthlyRentProjected: number;
+  monthlyTotalRentOutflow: number;
   cumulativeBuyOutflow: number;
   cumulativeRentOutflow: number;
   pmiActive: boolean;
@@ -438,6 +442,8 @@ export function calculateMortgageAndRentVsBuy(inputs: CalculatorInputs): Calcula
 
   let yearPrincipal = 0;
   let yearInterest = 0;
+  let yearMortgagePITI = 0;
+  let yearRentBase = 0;
   let yearBuyOutflow = 0;
   let yearRentOutflow = 0;
 
@@ -517,6 +523,8 @@ export function calculateMortgageAndRentVsBuy(inputs: CalculatorInputs): Calcula
 
     yearPrincipal += principalForMonth;
     yearInterest += interestForMonth;
+    yearMortgagePITI += actualPI + taxForMonth + insForMonth + pmiForMonth + hoaForMonth;
+    yearRentBase += activeMonthlyRent;
     cumulativePrincipalPaid += principalForMonth;
     cumulativeInterestPaid += interestForMonth;
     yearBuyOutflow += buyOutflowThisMonth;
@@ -559,6 +567,10 @@ export function calculateMortgageAndRentVsBuy(inputs: CalculatorInputs): Calcula
         netBuyAdvantage: buyerTotalWealth - renterPortfolio,
         annualBuyOutflow: yearBuyOutflow,
         annualRentOutflow: yearRentOutflow,
+        monthlyFixedPI: principalAndInterest,
+        monthlyMortgagePITI: yearMortgagePITI / 12,
+        monthlyRentProjected: yearRentBase / 12,
+        monthlyTotalRentOutflow: yearRentOutflow / 12,
         cumulativeBuyOutflow,
         cumulativeRentOutflow,
         pmiActive: pmiActiveThisMonth,
@@ -566,6 +578,8 @@ export function calculateMortgageAndRentVsBuy(inputs: CalculatorInputs): Calcula
 
       yearPrincipal = 0;
       yearInterest = 0;
+      yearMortgagePITI = 0;
+      yearRentBase = 0;
       yearBuyOutflow = 0;
       yearRentOutflow = 0;
     }

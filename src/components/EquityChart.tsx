@@ -3,6 +3,7 @@ import {
   CalculationResult,
   CalculatorInputs,
   YearlyProjection,
+  calculateMortgageAndRentVsBuy,
   formatCurrency,
 } from '../utils/mortgageMath';
 
@@ -11,6 +12,7 @@ interface EquityChartProps {
   result: CalculationResult;
   selectedYear: number;
   onSelectYear: (year: number) => void;
+  rateStressDelta?: number;
 }
 
 type ChartMode = 'wealth' | 'equity';
@@ -20,6 +22,7 @@ export function EquityChart({
   result,
   selectedYear,
   onSelectYear,
+  rateStressDelta = 0,
 }: EquityChartProps) {
   const [mode, setMode] = useState<ChartMode>('wealth');
   const [hoveredYear, setHoveredYear] = useState<number | null>(null);
@@ -29,6 +32,45 @@ export function EquityChart({
   const activeYear = hoveredYear ?? selectedYear;
   const activePoint: YearlyProjection =
     yearly[Math.min(yearly.length - 1, Math.max(0, activeYear - 1))];
+
+  const stressActive = rateStressDelta > 0;
+  const stressResult = useMemo(() => {
+    if (!stressActive) return result;
+    return calculateMortgageAndRentVsBuy({
+      ...inputs,
+      interestRate: inputs.interestRate + rateStressDelta,
+    });
+  }, [inputs, rateStressDelta, stressActive, result]);
+
+  const stressLadder = useMemo(() => {
+    const baseDeltas = [0, 1.0, 1.5, 2.0];
+    if (
+      rateStressDelta > 0 &&
+      !baseDeltas.some((d) => Math.abs(d - rateStressDelta) < 0.01)
+    ) {
+      baseDeltas.push(Number(rateStressDelta.toFixed(2)));
+    }
+    baseDeltas.sort((a, b) => a - b);
+
+    return baseDeltas.map((delta) => {
+      const sim =
+        delta === 0
+          ? result
+          : Math.abs(delta - rateStressDelta) < 0.01
+          ? stressResult
+          : calculateMortgageAndRentVsBuy({
+              ...inputs,
+              interestRate: inputs.interestRate + delta,
+            });
+      return {
+        delta,
+        rate: inputs.interestRate + delta,
+        breakEvenYear: sim.breakEvenYear,
+        monthlyPI: sim.monthly.principalAndInterest,
+        isSelectedShock: Math.abs(delta - rateStressDelta) < 0.01 && delta > 0,
+      };
+    });
+  }, [inputs, rateStressDelta, result, stressResult]);
 
   const width = 820;
   const height = 340;
@@ -118,6 +160,20 @@ export function EquityChart({
   const equityLinePath =
     mode === 'equity' ? buildPath((d) => d.grossHomeEquity) : '';
 
+  const buildStressPath = (accessor: (d: YearlyProjection) => number) =>
+    stressResult.yearly
+      .map((d, idx) => {
+        const x = xForYear(d.year);
+        const y = yForValue(accessor(d));
+        return `${idx === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
+      })
+      .join(' ');
+
+  const stressWealthPath =
+    mode === 'wealth' && stressActive
+      ? buildStressPath((d) => d.buyerTotalWealth)
+      : '';
+
   // Break-even visual marker coordinates
   let breakEvenCoords: { x: number; y: number } | null = null;
   if (mode === 'wealth' && breakEvenYear !== null && breakEvenYear <= totalYears) {
@@ -135,6 +191,30 @@ export function EquityChart({
     };
   }
 
+  let stressBreakEvenCoords: { x: number; y: number } | null = null;
+  if (
+    mode === 'wealth' &&
+    stressActive &&
+    stressResult.breakEvenYear !== null &&
+    stressResult.breakEvenYear <= totalYears
+  ) {
+    const clampedYr = Math.max(1, Math.min(totalYears, stressResult.breakEvenYear));
+    const lowIdx = Math.max(0, Math.floor(clampedYr) - 1);
+    const highIdx = Math.min(stressResult.yearly.length - 1, lowIdx + 1);
+    const frac = clampedYr - Math.floor(clampedYr);
+    const dLow = stressResult.yearly[lowIdx];
+    const dHigh = stressResult.yearly[highIdx];
+    const interpWealth =
+      dLow.buyerTotalWealth + (dHigh.buyerTotalWealth - dLow.buyerTotalWealth) * frac;
+    stressBreakEvenCoords = {
+      x: xForYear(clampedYr),
+      y: yForValue(interpWealth),
+    };
+  }
+
+  const activeStressPoint =
+    stressResult.yearly[Math.min(stressResult.yearly.length - 1, Math.max(0, activeYear - 1))];
+
   const activeX = xForYear(activePoint.year);
   const activePrimaryY =
     mode === 'wealth'
@@ -145,6 +225,7 @@ export function EquityChart({
       ? yForValue(activePoint.renterPortfolio)
       : yForValue(activePoint.loanBalance);
   const activeEquityY = yForValue(activePoint.grossHomeEquity);
+  const activeStressY = yForValue(activeStressPoint.buyerTotalWealth);
 
   const horizonOptions = [5, 10, 15, 20, 30].filter((y) => y <= inputs.loanTermYears);
 
@@ -231,9 +312,19 @@ export function EquityChart({
               </div>
             </div>
             <div>
-              <div className="text-xs text-slate-500">Net Home Equity</div>
-              <div className="font-mono text-sm font-semibold text-slate-900 mt-0.5 tabular-nums">
-                {formatCurrency(activePoint.netHomeEquity)}
+              <div className="text-xs text-slate-500">
+                {stressActive
+                  ? `Stressed (+${rateStressDelta.toFixed(2)}% APR)`
+                  : 'Net Home Equity'}
+              </div>
+              <div
+                className={`font-mono text-sm font-semibold mt-0.5 tabular-nums ${
+                  stressActive ? 'text-rose-700' : 'text-slate-900'
+                }`}
+              >
+                {stressActive
+                  ? formatCurrency(activeStressPoint.buyerTotalWealth)
+                  : formatCurrency(activePoint.netHomeEquity)}
               </div>
             </div>
           </>
@@ -380,6 +471,19 @@ export function EquityChart({
             strokeLinejoin="round"
           />
 
+          {/* Stress-Tested Buyer Wealth Curve (+rateStressDelta%) */}
+          {mode === 'wealth' && stressActive && (
+            <path
+              d={stressWealthPath}
+              fill="none"
+              stroke="#E11D48"
+              strokeWidth="2"
+              strokeDasharray="5 4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          )}
+
           {/* Gross Equity Line in Equity Mode */}
           {mode === 'equity' && (
             <path
@@ -439,6 +543,53 @@ export function EquityChart({
             </g>
           )}
 
+          {/* Stressed Break-even Crossover Marker */}
+          {stressBreakEvenCoords && stressResult.breakEvenYear !== null && (
+            <g>
+              <line
+                x1={stressBreakEvenCoords.x}
+                y1={pad.top}
+                x2={stressBreakEvenCoords.x}
+                y2={pad.top + plotH}
+                stroke="#E11D48"
+                strokeWidth="1"
+                strokeDasharray="2 3"
+                opacity="0.65"
+              />
+              <circle
+                cx={stressBreakEvenCoords.x}
+                cy={stressBreakEvenCoords.y}
+                r="4.5"
+                fill="#FFFFFF"
+                stroke="#E11D48"
+                strokeWidth="2.25"
+              />
+              <g
+                transform={`translate(${Math.min(
+                  pad.left + plotW - 118,
+                  Math.max(pad.left + 8, stressBreakEvenCoords.x + 8)
+                )}, ${Math.min(pad.top + plotH - 18, stressBreakEvenCoords.y + 18)})`}
+              >
+                <rect
+                  x="0"
+                  y="-12"
+                  width="116"
+                  height="20"
+                  rx="4"
+                  fill="#9F1239"
+                />
+                <text
+                  x="58"
+                  y="2"
+                  textAnchor="middle"
+                  className="fill-white text-[10px] font-medium font-mono"
+                >
+                  +{rateStressDelta.toFixed(2)}% BE Yr {stressResult.breakEvenYear}
+                </text>
+              </g>
+            </g>
+          )}
+
           {/* Active Scrubber Crosshair */}
           <line
             x1={activeX}
@@ -457,6 +608,16 @@ export function EquityChart({
             stroke={mode === 'wealth' ? '#D97706' : '#475569'}
             strokeWidth="2.25"
           />
+          {mode === 'wealth' && stressActive && (
+            <circle
+              cx={activeX}
+              cy={activeStressY}
+              r="4"
+              fill="#FFFFFF"
+              stroke="#E11D48"
+              strokeWidth="2"
+            />
+          )}
           <circle
             cx={activeX}
             cy={activePrimaryY}
@@ -491,6 +652,15 @@ export function EquityChart({
                 <span className="w-3 h-0.5 bg-amber-600 inline-block" aria-hidden="true" />
                 Renter Invested Portfolio
               </span>
+              {stressActive && (
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    className="w-3 h-0.5 border-t-2 border-dashed border-rose-600 inline-block"
+                    aria-hidden="true"
+                  />
+                  Buyer Wealth (+{rateStressDelta.toFixed(2)}% APR)
+                </span>
+              )}
             </>
           ) : (
             <>
@@ -529,6 +699,113 @@ export function EquityChart({
               {yr}Y
             </button>
           ))}
+        </div>
+      </div>
+
+      {/* Secondary Break-Even Sensitivity Chart: Interest Rate Stress Test */}
+      <div className="border border-slate-200 bg-slate-50/50 rounded-lg p-4 space-y-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-semibold text-slate-800">
+              Interest Rate Stress Test · Break-Even Year Sensitivity
+            </h3>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Impact of a +1% to +2% interest rate shock on rent-vs-buy break-even and monthly P&amp;I
+            </p>
+          </div>
+          <div className="text-xs font-mono text-slate-700 tabular-nums shrink-0">
+            {stressActive ? (
+              <span>
+                +{rateStressDelta.toFixed(2)}% shock:{' '}
+                <strong className="text-rose-700">
+                  {stressResult.breakEvenYear !== null
+                    ? breakEvenYear !== null
+                      ? `+${Math.max(0, stressResult.breakEvenYear - breakEvenYear).toFixed(1)} yrs delay`
+                      : `Yr ${stressResult.breakEvenYear}`
+                    : `>${inputs.loanTermYears} yrs`}
+                </strong>{' '}
+                · +
+                {formatCurrency(
+                  stressResult.monthly.principalAndInterest - result.monthly.principalAndInterest
+                )}
+                /mo P&amp;I
+              </span>
+            ) : (
+              <span className="text-slate-500">
+                Base APR {inputs.interestRate.toFixed(2)}% (Stress slider at +0.00%)
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          {stressLadder.map((row) => {
+            const pct =
+              row.breakEvenYear !== null
+                ? Math.min(100, Math.max(4, (row.breakEvenYear / inputs.loanTermYears) * 100))
+                : 100;
+            const isBase = row.delta === 0;
+            const shiftYrs =
+              row.breakEvenYear !== null && breakEvenYear !== null
+                ? row.breakEvenYear - breakEvenYear
+                : null;
+
+            return (
+              <div
+                key={row.delta}
+                className="grid grid-cols-[118px_1fr_110px] sm:grid-cols-[138px_1fr_135px] items-center gap-3 text-xs tabular-nums"
+              >
+                <div className="flex items-baseline justify-between gap-1 font-mono">
+                  <span
+                    className={
+                      isBase
+                        ? 'font-semibold text-teal-800'
+                        : row.isSelectedShock
+                        ? 'font-semibold text-rose-700'
+                        : 'text-slate-600'
+                    }
+                  >
+                    {isBase ? 'Base' : `+${row.delta.toFixed(2)}%`}
+                  </span>
+                  <span className="text-[11px] text-slate-500">{row.rate.toFixed(2)}%</span>
+                </div>
+
+                <div className="h-3.5 w-full bg-slate-200/70 rounded overflow-hidden">
+                  <div
+                    className={`h-full rounded transition-[width] duration-150 ${
+                      isBase
+                        ? 'bg-teal-700'
+                        : row.isSelectedShock
+                        ? 'bg-rose-600'
+                        : row.breakEvenYear === null
+                        ? 'bg-rose-300/80'
+                        : 'bg-slate-400'
+                    }`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+
+                <div className="text-right font-mono text-[11px]">
+                  <span
+                    className={
+                      row.isSelectedShock
+                        ? 'font-semibold text-rose-700'
+                        : isBase
+                        ? 'font-semibold text-slate-900'
+                        : 'text-slate-700'
+                    }
+                  >
+                    {row.breakEvenYear !== null
+                      ? `Yr ${row.breakEvenYear.toFixed(1)}`
+                      : `>${inputs.loanTermYears} Yrs`}
+                  </span>
+                  {!isBase && shiftYrs !== null && shiftYrs > 0 && (
+                    <span className="text-slate-400 ml-1">(+{shiftYrs.toFixed(1)})</span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
     </section>

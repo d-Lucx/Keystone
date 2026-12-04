@@ -29,6 +29,7 @@ export default function App() {
   });
   const [selectedYear, setSelectedYear] = useState<number>(10);
   const [isAssumptionsOpen, setIsAssumptionsOpen] = useState<boolean>(false);
+  const [rateStressDelta, setRateStressDelta] = useState<number>(1.0);
   const [regionalAppreciation, setRegionalAppreciation] =
     useState<RegionalAppreciationData | null>(null);
 
@@ -42,6 +43,7 @@ export default function App() {
   const handleReset = () => {
     setInputs(DEFAULT_INPUTS);
     setSelectedYear(10);
+    setRateStressDelta(1.0);
   };
 
   const handleApplyWhatIf = (nextInputs: CalculatorInputs, nextYear: number) => {
@@ -264,6 +266,8 @@ export default function App() {
               onOpenAssumptions={() => setIsAssumptionsOpen(true)}
               regionalAppreciation={regionalAppreciation}
               onRegionalAppreciationChange={setRegionalAppreciation}
+              rateStressDelta={rateStressDelta}
+              onRateStressDeltaChange={setRateStressDelta}
             />
           </div>
 
@@ -280,6 +284,7 @@ export default function App() {
               result={result}
               selectedYear={selectedYear}
               onSelectYear={setSelectedYear}
+              rateStressDelta={rateStressDelta}
             />
 
             <RoiComparison

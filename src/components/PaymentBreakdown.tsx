@@ -1,4 +1,15 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
+import {
+  CartesianGrid,
+  Line,
+  LineChart,
+  ReferenceDot,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { CalculationResult, CalculatorInputs, formatCurrency } from '../utils/mortgageMath';
 
 interface PaymentBreakdownProps {
@@ -15,12 +26,108 @@ interface BreakdownSegment {
   note?: string;
 }
 
+interface CashflowTrendPoint {
+  year: number;
+  fixedPI: number;
+  mortgagePITI: number;
+  projectedRent: number;
+}
+
+interface CashflowTooltipProps {
+  active?: boolean;
+  payload?: Array<{
+    payload?: CashflowTrendPoint;
+  }>;
+  label?: string | number;
+}
+
+function CashflowTooltip({ active, payload, label }: CashflowTooltipProps) {
+  if (!active || !payload || payload.length === 0 || !payload[0]?.payload) {
+    return null;
+  }
+  const point = payload[0].payload;
+  const rentMinusPI = point.projectedRent - point.fixedPI;
+  const rentMinusPITI = point.projectedRent - point.mortgagePITI;
+
+  return (
+    <div className="bg-slate-900 text-white rounded-lg px-3.5 py-2.5 shadow-lg border border-slate-800 text-xs space-y-1.5 min-w-[200px]">
+      <div className="font-semibold text-slate-200 border-b border-slate-700/80 pb-1">
+        Year {label} Monthly Cashflow
+      </div>
+      <div className="flex items-center justify-between gap-4 tabular-nums">
+        <span className="inline-flex items-center gap-1.5 text-amber-300">
+          <span className="w-2 h-2 rounded-sm bg-amber-500" aria-hidden="true" />
+          Projected Rent
+        </span>
+        <span className="font-mono font-semibold">{formatCurrency(point.projectedRent)}/mo</span>
+      </div>
+      <div className="flex items-center justify-between gap-4 tabular-nums">
+        <span className="inline-flex items-center gap-1.5 text-teal-300">
+          <span className="w-2 h-2 rounded-sm bg-teal-500" aria-hidden="true" />
+          Fixed Mortgage (P&amp;I)
+        </span>
+        <span className="font-mono font-semibold">{formatCurrency(point.fixedPI)}/mo</span>
+      </div>
+      <div className="flex items-center justify-between gap-4 tabular-nums">
+        <span className="inline-flex items-center gap-1.5 text-slate-300">
+          <span className="w-2 h-2 rounded-sm bg-slate-400" aria-hidden="true" />
+          Total Lender (PITI + HOA)
+        </span>
+        <span className="font-mono font-medium">{formatCurrency(point.mortgagePITI)}/mo</span>
+      </div>
+      <div className="pt-1 border-t border-slate-700/80 flex items-center justify-between gap-4 text-[11px] tabular-nums">
+        <span className="text-slate-400">Rent vs. Fixed P&amp;I</span>
+        <span
+          className={`font-mono font-semibold ${
+            rentMinusPI >= 0 ? 'text-teal-300' : 'text-amber-300'
+          }`}
+        >
+          {rentMinusPI >= 0 ? `+${formatCurrency(rentMinusPI)}` : formatCurrency(rentMinusPI)}/mo
+        </span>
+      </div>
+      <div className="flex items-center justify-between gap-4 text-[11px] tabular-nums">
+        <span className="text-slate-400">Rent vs. PITI + HOA</span>
+        <span
+          className={`font-mono font-medium ${
+            rentMinusPITI >= 0 ? 'text-teal-300' : 'text-amber-300'
+          }`}
+        >
+          {rentMinusPITI >= 0 ? `+${formatCurrency(rentMinusPITI)}` : formatCurrency(rentMinusPITI)}/mo
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export function PaymentBreakdown({
   inputs,
   result,
   onToggleTaxDeduction,
 }: PaymentBreakdownProps) {
-  const { monthly, pmiDropOffMonth } = result;
+  const { monthly, yearly, pmiDropOffMonth } = result;
+  const [crossoverTarget, setCrossoverTarget] = useState<'fixedPI' | 'piti'>('fixedPI');
+
+  const cashflowSeries = useMemo<CashflowTrendPoint[]>(() => {
+    return yearly.map((y) => ({
+      year: y.year,
+      fixedPI: Math.round(y.monthlyFixedPI),
+      mortgagePITI: Math.round(y.monthlyMortgagePITI),
+      projectedRent: Math.round(y.monthlyRentProjected),
+    }));
+  }, [yearly]);
+
+  const piCrossover = useMemo(
+    () => cashflowSeries.find((p) => p.projectedRent >= p.fixedPI) ?? null,
+    [cashflowSeries]
+  );
+
+  const pitiCrossover = useMemo(
+    () => cashflowSeries.find((p) => p.projectedRent >= p.mortgagePITI) ?? null,
+    [cashflowSeries]
+  );
+
+  const activeCrossover = crossoverTarget === 'fixedPI' ? piCrossover : pitiCrossover;
+  const lastCashflowPoint = cashflowSeries[cashflowSeries.length - 1];
 
   const segments: BreakdownSegment[] = [
     {
@@ -313,6 +420,209 @@ export function PaymentBreakdown({
               </span>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Monthly Cashflow Trend (Recharts) */}
+      <div className="pt-5 border-t border-slate-100 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">
+              Monthly Cashflow Trend
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Projected annual rent growth ({inputs.rentGrowthRate.toFixed(2)}%/yr) vs. fixed {inputs.loanTermYears}-year mortgage payment
+            </p>
+          </div>
+
+          <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg self-start lg:self-auto">
+            <button
+              type="button"
+              onClick={() => setCrossoverTarget('fixedPI')}
+              className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                crossoverTarget === 'fixedPI'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Fixed P&amp;I Crossover
+            </button>
+            <button
+              type="button"
+              onClick={() => setCrossoverTarget('piti')}
+              className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                crossoverTarget === 'piti'
+                  ? 'bg-white text-slate-900 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              PITI + HOA Crossover
+            </button>
+          </div>
+        </div>
+
+        {/* Crossover KPI Strip */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 border border-slate-200 rounded-lg p-3.5 bg-slate-50/50">
+          <div>
+            <div className="text-xs text-slate-500">Fixed Mortgage (P&amp;I)</div>
+            <div className="font-mono text-sm font-semibold text-teal-800 mt-0.5 tabular-nums">
+              {formatCurrency(monthly.principalAndInterest)}/mo
+            </div>
+            <div className="text-[11px] text-slate-500 tabular-nums">
+              Locked for {inputs.loanTermYears} yrs
+            </div>
+          </div>
+
+          <div>
+            <div className="text-xs text-slate-500">Rent Crosses Fixed P&amp;I</div>
+            <div className="font-mono text-sm font-semibold text-slate-900 mt-0.5 tabular-nums">
+              {piCrossover
+                ? piCrossover.year === 1
+                  ? 'Year 1'
+                  : `Year ${piCrossover.year}`
+                : `>${inputs.loanTermYears} Yrs`}
+            </div>
+            <div className="text-[11px] text-slate-500 tabular-nums">
+              {piCrossover
+                ? piCrossover.year === 1
+                  ? 'Rent starts above P&I'
+                  : `${formatCurrency(piCrossover.projectedRent)}/mo rent`
+                : 'Fixed P&I remains higher'}
+            </div>
+          </div>
+
+          <div>
+            <div className="text-xs text-slate-500">Rent Crosses PITI + HOA</div>
+            <div className="font-mono text-sm font-semibold text-slate-900 mt-0.5 tabular-nums">
+              {pitiCrossover
+                ? pitiCrossover.year === 1
+                  ? 'Year 1'
+                  : `Year ${pitiCrossover.year}`
+                : `>${inputs.loanTermYears} Yrs`}
+            </div>
+            <div className="text-[11px] text-slate-500 tabular-nums">
+              {pitiCrossover
+                ? `${formatCurrency(pitiCrossover.projectedRent)}/mo vs ${formatCurrency(pitiCrossover.mortgagePITI)}`
+                : 'Incl. rising tax & ins.'}
+            </div>
+          </div>
+
+          <div>
+            <div className="text-xs text-slate-500">Year {inputs.loanTermYears} Projected Rent</div>
+            <div className="font-mono text-sm font-semibold text-amber-700 mt-0.5 tabular-nums">
+              {lastCashflowPoint ? `${formatCurrency(lastCashflowPoint.projectedRent)}/mo` : '—'}
+            </div>
+            <div className="text-[11px] text-slate-500 tabular-nums">
+              vs. {formatCurrency(monthly.principalAndInterest)}/mo P&amp;I
+            </div>
+          </div>
+        </div>
+
+        {/* Recharts LineChart */}
+        <div className="w-full h-[270px]">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart
+              data={cashflowSeries}
+              margin={{ top: 14, right: 16, left: 4, bottom: 8 }}
+            >
+              <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
+              <XAxis
+                dataKey="year"
+                tickFormatter={(val: number) => `Yr ${val}`}
+                tick={{ fontSize: 11, fill: '#64748B', fontFamily: 'IBM Plex Mono, monospace' }}
+                axisLine={{ stroke: '#CBD5E1' }}
+                tickLine={{ stroke: '#CBD5E1' }}
+                minTickGap={24}
+              />
+              <YAxis
+                tickFormatter={(val: number) => formatCurrency(val, true)}
+                tick={{ fontSize: 11, fill: '#64748B', fontFamily: 'IBM Plex Mono, monospace' }}
+                axisLine={false}
+                tickLine={false}
+                width={56}
+              />
+              <Tooltip content={<CashflowTooltip />} />
+
+              {activeCrossover && (
+                <ReferenceLine
+                  x={activeCrossover.year}
+                  stroke="#0F766E"
+                  strokeDasharray="3 3"
+                  strokeOpacity={0.6}
+                  label={{
+                    value: `Crossover Yr ${activeCrossover.year}`,
+                    position: 'insideTopRight',
+                    fill: '#0F766E',
+                    fontSize: 11,
+                    fontFamily: 'IBM Plex Mono, monospace',
+                  }}
+                />
+              )}
+
+              <Line
+                type="monotone"
+                dataKey="mortgagePITI"
+                name="Total Lender (PITI + HOA)"
+                stroke="#64748B"
+                strokeWidth={1.75}
+                strokeDasharray="5 4"
+                dot={false}
+                activeDot={{ r: 4, fill: '#FFFFFF', stroke: '#64748B', strokeWidth: 2 }}
+              />
+              <Line
+                type="monotone"
+                dataKey="fixedPI"
+                name="Fixed Mortgage (P&I)"
+                stroke="#0F766E"
+                strokeWidth={2.5}
+                dot={false}
+                activeDot={{ r: 4.5, fill: '#FFFFFF', stroke: '#0F766E', strokeWidth: 2.5 }}
+              />
+              <Line
+                type="monotone"
+                dataKey="projectedRent"
+                name="Projected Monthly Rent"
+                stroke="#D97706"
+                strokeWidth={2.5}
+                dot={false}
+                activeDot={{ r: 4.5, fill: '#FFFFFF', stroke: '#D97706', strokeWidth: 2.5 }}
+              />
+
+              {activeCrossover && (
+                <ReferenceDot
+                  x={activeCrossover.year}
+                  y={activeCrossover.projectedRent}
+                  r={5}
+                  fill="#FFFFFF"
+                  stroke="#0F766E"
+                  strokeWidth={2.5}
+                />
+              )}
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+          <div className="flex flex-wrap items-center gap-4">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-3 h-0.5 bg-amber-600 inline-block" aria-hidden="true" />
+              Projected Monthly Rent
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-3 h-0.5 bg-teal-700 inline-block" aria-hidden="true" />
+              Fixed Mortgage (P&amp;I)
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                className="w-3 h-0.5 border-t-2 border-dashed border-slate-500 inline-block"
+                aria-hidden="true"
+              />
+              Total Lender (PITI + HOA)
+            </span>
+          </div>
+          <span className="text-[11px] text-slate-400">
+            Hover chart to inspect exact annual rent vs. mortgage spread
+          </span>
         </div>
       </div>
 

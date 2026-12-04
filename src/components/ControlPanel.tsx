@@ -229,6 +229,8 @@ interface ControlPanelProps {
   onOpenAssumptions: () => void;
   regionalAppreciation?: RegionalAppreciationData | null;
   onRegionalAppreciationChange?: (data: RegionalAppreciationData | null) => void;
+  rateStressDelta?: number;
+  onRateStressDeltaChange?: (delta: number) => void;
 }
 
 function matchesPreset(inputs: CalculatorInputs, preset: PresetScenario): boolean {
@@ -250,6 +252,8 @@ export function ControlPanel({
   onOpenAssumptions,
   regionalAppreciation = null,
   onRegionalAppreciationChange,
+  rateStressDelta = 1.0,
+  onRateStressDeltaChange,
 }: ControlPanelProps) {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [syncTermRate, setSyncTermRate] = useState(true);
@@ -694,6 +698,52 @@ export function ControlPanel({
             <p role="alert" className="text-xs text-rose-600 leading-snug">
               {ratesError}
             </p>
+          )}
+
+          {onRateStressDeltaChange && (
+            <div className="pt-2.5 mt-1 border-t border-slate-100 space-y-2">
+              <SliderControl
+                id="slider-rate-stress"
+                label="Interest Rate Stress Test"
+                value={rateStressDelta}
+                min={0}
+                max={2.5}
+                step={0.25}
+                prefix="+"
+                suffix="%"
+                decimals={2}
+                accentColor="#E11D48"
+                onChange={onRateStressDeltaChange}
+                subline={
+                  rateStressDelta > 0
+                    ? `Stressed APR: ${(inputs.interestRate + rateStressDelta).toFixed(2)}% (+${rateStressDelta.toFixed(2)}% shock)`
+                    : 'Off · Drag to +1.0% or +2.0% to test break-even sensitivity'
+                }
+                tooltip="Models a +1% to +2% interest rate increase in the Equity Projection section to visualize how higher mortgage rates shift your rent-vs-buy break-even year."
+              />
+              <div className="flex items-center gap-3 text-[11px] text-slate-500">
+                <span>Quick shock:</span>
+                {[
+                  { label: 'Off', val: 0 },
+                  { label: '+1.0%', val: 1.0 },
+                  { label: '+1.5%', val: 1.5 },
+                  { label: '+2.0%', val: 2.0 },
+                ].map((opt) => (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    onClick={() => onRateStressDeltaChange(opt.val)}
+                    className={`font-mono transition-colors cursor-pointer ${
+                      Math.abs(rateStressDelta - opt.val) < 0.01
+                        ? 'text-rose-700 font-semibold underline'
+                        : 'text-slate-600 hover:text-rose-700 hover:underline'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
         </div>
 
